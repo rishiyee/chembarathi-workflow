@@ -43,9 +43,9 @@
       inset: 0;
       z-index: 0;
       background-color: #000;
-      background-image: radial-gradient(rgba(255,255,255,.16) 1px, transparent 1.2px), linear-gradient(rgba(0,0,0,.38), rgba(0,0,0,.56)), url("assets/mountain_view_room.jpg");
-      background-size: 24px 24px, cover, cover;
-      background-position: 12px 12px, center, center;
+      background-image: linear-gradient(rgba(0,0,0,.38), rgba(0,0,0,.56)), url("assets/mountain_view_room.jpg");
+      background-size: cover, cover;
+      background-position: center, center;
     }
     .calendar {
       position: relative;
@@ -205,6 +205,8 @@
   </main>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="node_modules/html-to-image/dist/html-to-image.js"></script>
+  <script src="canvas_assets/calendar_preview_background_data.js"></script>
   <script>
     (() => {
       const weekdays = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
@@ -301,79 +303,31 @@
       document.addEventListener('pointerdown', () => window.parent.postMessage({ type: 'calendar-frame-select' }, '*'), { passive: true });
 
       async function exportCalendarJpeg() {
-        const width = document.documentElement.clientWidth;
-        const height = document.documentElement.clientHeight;
-        const outputScale = 2;
-        const canvas = document.createElement('canvas');
-        canvas.width = width * outputScale; canvas.height = height * outputScale;
-        const context = canvas.getContext('2d'); context.scale(outputScale, outputScale);
-        const photo = new Image();
-        let hasPhoto = false;
-        try { photo.src = new URL('assets/mountain_view_room.jpg', document.baseURI).href; await photo.decode(); hasPhoto = true; } catch {}
-
-        const roundedRect = (x, y, w, h, r) => {
-          context.beginPath();
-          if (context.roundRect) context.roundRect(x, y, w, h, r);
-          else context.rect(x, y, w, h);
-        };
-        let cardScale = 1;
-        const paint = drawPhoto => {
-          context.clearRect(0, 0, width, height);
-          context.fillStyle = '#000'; context.fillRect(0, 0, width, height);
-          if (drawPhoto && hasPhoto) context.drawImage(photo, 0, 0, width, height);
-          const shade = context.createLinearGradient(0, 0, 0, height);
-          shade.addColorStop(0, 'rgba(0,0,0,.38)'); shade.addColorStop(1, 'rgba(0,0,0,.56)');
-          context.fillStyle = shade; context.fillRect(0, 0, width, height);
-          context.fillStyle = 'rgba(255,255,255,.16)';
-          for (let x = 12; x < width; x += 24) for (let y = 12; y < height; y += 24) { context.beginPath(); context.arc(x, y, 1, 0, Math.PI * 2); context.fill(); }
-
-          const card = document.querySelector('.calendar');
-          const bounds = card.getBoundingClientRect();
-          const scale = bounds.width / (card.offsetWidth || 456);
-          cardScale = scale;
-          const cardX = bounds.left, cardY = bounds.top, cardW = card.offsetWidth, cardH = card.offsetHeight;
-          context.save(); context.translate(cardX, cardY); context.scale(scale, scale);
-          context.shadowColor = 'rgba(6,19,14,.28)'; context.shadowBlur = 22; context.shadowOffsetY = 10;
-          const glass = context.createLinearGradient(0, 0, cardW, cardH);
-          glass.addColorStop(0, 'rgba(24,52,43,.89)'); glass.addColorStop(1, 'rgba(13,31,25,.82)');
-          roundedRect(0, 0, cardW, cardH, 39); context.fillStyle = glass; context.fill();
-          context.shadowColor = 'transparent'; context.shadowBlur = 0; context.shadowOffsetY = 0;
-          context.strokeStyle = 'rgba(255,255,255,.17)'; context.lineWidth = 1; context.stroke();
-          context.restore();
-
-          const localRect = element => { const r = element.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
-          const box = (element, fill, radius = 10, stroke = null) => {
-            const r = localRect(element); roundedRect(r.x, r.y, r.w, r.h, radius * scale); context.fillStyle = fill; context.fill();
-            if (stroke) { context.strokeStyle = stroke; context.lineWidth = 1; context.stroke(); }
-          };
-          box(document.querySelector('.switcher'), 'rgba(255,255,255,.08)', 18);
-          document.querySelectorAll('.mode').forEach(button => {
-            const r = localRect(button); if (button.getAttribute('aria-pressed') === 'true') box(button, '#fff', 13);
-            drawText(button, button.textContent.trim(), r, button.getAttribute('aria-pressed') === 'true' ? '#343a35' : 'rgba(248,247,237,.7)', 'center');
+        if (!window.htmlToImage?.toJpeg) throw new Error('html-to-image did not load');
+        if (!window.calendarPreviewBackground) throw new Error('preview background image did not load');
+        const preview = document.querySelector('.post-canvas');
+        const landscape = document.querySelector('.landscape');
+        const previousStyle = landscape.getAttribute('style');
+        try {
+          landscape.style.backgroundImage = `linear-gradient(rgba(0,0,0,.38), rgba(0,0,0,.56)), url("${window.calendarPreviewBackground}")`;
+          landscape.style.backgroundSize = 'cover, cover';
+          landscape.style.backgroundPosition = 'center, center';
+          landscape.style.backgroundRepeat = 'no-repeat, no-repeat';
+        } catch {}
+        try {
+          const jpeg = await window.htmlToImage.toJpeg(preview, {
+            quality: .94,
+            pixelRatio: 2,
+            backgroundColor: '#000',
+            cacheBust: false,
+            imagePlaceholder: 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='
           });
-          const settings = document.querySelector('#settings'); box(settings, 'rgba(255,255,255,.08)', 24);
-          drawText(settings, '⚙', localRect(settings), '#f8f7ed', 'center');
-          document.querySelectorAll('.day.selected').forEach(button => box(button, '#fff', 12));
-          document.querySelectorAll('.action.primary').forEach(button => box(button, 'rgba(255,255,255,.08)', 14));
-          const selectors = '.month-name,.big-date,.inventory-label,.weekday,.day > span,.action span';
-          document.querySelectorAll(selectors).forEach(element => {
-            const r = localRect(element); const center = element.matches('.weekday,.day > span');
-            drawText(element, element.textContent.trim(), r, getComputedStyle(element).color, center ? 'center' : 'left');
-          });
-        };
-        function drawText(element, text, rect, color, align) {
-          if (!text) return;
-          const style = getComputedStyle(element); const fontSize = parseFloat(style.fontSize) * cardScale;
-          context.fillStyle = color; context.font = `${style.fontStyle} ${style.fontWeight} ${fontSize}px ${style.fontFamily}`;
-          context.textAlign = align; context.textBaseline = 'middle';
-          context.fillText(text, align === 'center' ? rect.x + rect.w / 2 : rect.x, rect.y + rect.h / 2, rect.w);
+          const link = document.createElement('a'); link.href = jpeg; link.download = 'calendar-preview.jpeg';
+          document.body.append(link); link.click(); link.remove();
+        } finally {
+          if (previousStyle === null) landscape.removeAttribute('style');
+          else landscape.setAttribute('style', previousStyle);
         }
-        try { paint(true); } catch { paint(false); }
-        let jpeg;
-        try { jpeg = canvas.toDataURL('image/jpeg', .94); }
-        catch { paint(false); jpeg = canvas.toDataURL('image/jpeg', .94); }
-        const link = document.createElement('a'); link.href = jpeg; link.download = 'calendar-preview.jpeg';
-        document.body.append(link); link.click(); link.remove();
       }
       window.addEventListener('message', async event => {
         if (event.source !== window.parent || event.data?.type !== 'calendar-frame-export-jpeg') return;

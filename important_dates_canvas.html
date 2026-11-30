@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f7f8">
+  <title>Calendar Preview · Canvas</title>
+  <style>
+    :root { font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #202127; background: #f7f7f8; font-synthesis: none; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; }
+    * { box-sizing: border-box; }
+    body { min-width: 320px; height: 100vh; margin: 0; overflow: hidden; }
+    button { font: inherit; color: inherit; }
+    .app { height: 100%; display: grid; grid-template-rows: 58px 1fr; }
+    .topbar { z-index: 4; display: flex; align-items: center; gap: 14px; padding: 0 18px; background: #fff; border-bottom: 1px solid #e8e8eb; }
+    .brand { width: 29px; height: 29px; display: grid; place-items: center; border-radius: 8px; background: #7958f5; color: #fff; font-size: 17px; font-weight: 750; }
+    .doc-title { min-width: 0; font-size: 14px; font-weight: 650; letter-spacing: -.015em; }
+    .saved { margin-left: 4px; color: #8a8b93; font-size: 12px; font-weight: 450; }
+    .grow { flex: 1; }
+    .top-action, .tool-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid #e5e5e9; border-radius: 8px; background: #fff; cursor: pointer; transition: background .15s, border .15s, transform .15s; }
+    .top-action { min-height: 34px; padding: 0 11px; font-size: 12px; font-weight: 560; }
+    .top-action:hover, .tool-button:hover { background: #f5f3ff; border-color: #d7ceff; }
+    .top-action:active, .tool-button:active { transform: scale(.97); }
+    .top-action.primary { color: #fff; background: #7958f5; border-color: #7958f5; }
+    .top-action.primary:hover { background: #6846e7; }
+    .workspace { min-height: 0; display: grid; grid-template-columns: 1fr 264px; }
+    .stage { position: relative; min-width: 0; overflow: hidden; background-color: #f2f2f4; background-image: radial-gradient(#c8c8cf 1px, transparent 1px); background-size: 20px 20px; cursor: grab; touch-action: none; }
+    .stage.panning { cursor: grabbing; }
+    .world { position: absolute; inset: 0 auto auto 0; width: 1800px; height: 1140px; transform-origin: 0 0; }
+    .section-label { position: absolute; top: 82px; left: 110px; color: #777882; font-size: 13px; font-weight: 650; letter-spacing: .045em; text-transform: uppercase; pointer-events: none; }
+    .canvas-title { position: absolute; top: 106px; left: 110px; margin: 0; color: #22232a; font-size: 36px; font-weight: 650; letter-spacing: -.055em; pointer-events: none; }
+    .canvas-subtitle { position: absolute; top: 157px; left: 112px; color: #777882; font-size: 14px; pointer-events: none; }
+    .note { position: absolute; width: 232px; min-height: 98px; padding: 15px 16px; border: 1px solid rgba(35, 36, 42, .09); border-radius: 10px; box-shadow: 0 2px 7px rgba(31, 32, 40, .08), 0 12px 28px rgba(31, 32, 40, .045); cursor: move; user-select: none; touch-action: none; transition: box-shadow .12s, outline .12s; }
+    .note:hover { box-shadow: 0 5px 14px rgba(31, 32, 40, .12), 0 14px 32px rgba(31, 32, 40, .055); }
+    .note.selected { outline: 2px solid #7958f5; outline-offset: 2px; box-shadow: 0 6px 17px rgba(77, 54, 173, .14); }
+    .note-date { display: block; margin-bottom: 8px; color: #565864; font-size: 11px; font-weight: 700; letter-spacing: .055em; text-transform: uppercase; }
+    .note-title { display: block; outline: 0; color: #282931; font-size: 14px; font-weight: 580; line-height: 1.35; cursor: text; user-select: text; }
+    .note-title:focus { text-decoration: underline; text-decoration-color: rgba(121, 88, 245, .45); text-underline-offset: 3px; }
+    .note-tag { display: inline-block; margin-top: 12px; padding: 4px 7px; border-radius: 5px; color: #5f606a; background: rgba(255,255,255,.58); font-size: 10px; font-weight: 600; }
+    .note.blue { background: #e3efff; } .note.lilac { background: #eee7ff; } .note.mint { background: #e1f4e9; } .note.peach { background: #ffebdd; } .note.yellow { background: #fff4ca; }
+    .floating-tools { position: absolute; left: 50%; bottom: 22px; display: flex; align-items: center; gap: 5px; padding: 6px; border: 1px solid #e5e5e9; border-radius: 11px; background: rgba(255,255,255,.96); box-shadow: 0 5px 20px rgba(31,32,40,.12); transform: translateX(-50%); }
+    .tool-button { width: 36px; height: 34px; border-color: transparent; font-size: 15px; }
+    .tool-button.active { color: #6846e7; background: #f0ecff; }
+    .tool-divider { width: 1px; height: 22px; margin: 0 4px; background: #e8e8eb; }
+    .zoom-readout { min-width: 47px; color: #656671; font-size: 11px; font-variant-numeric: tabular-nums; text-align: center; }
+    .hint { position: absolute; left: 16px; bottom: 20px; color: #8b8c94; font-size: 11px; pointer-events: none; }
+    .inspector { z-index: 2; padding: 20px 17px; background: #fff; border-left: 1px solid #e8e8eb; }
+    .inspector-heading { margin: 0 0 20px; font-size: 12px; font-weight: 700; letter-spacing: .035em; text-transform: uppercase; }
+    .inspector-empty { padding: 14px 12px; border: 1px dashed #dedee3; border-radius: 9px; color: #858690; font-size: 12px; line-height: 1.5; }
+    .field-label { display: block; margin: 18px 0 7px; color: #777882; font-size: 11px; font-weight: 600; }
+    .field { width: 100%; min-height: 35px; padding: 7px 9px; border: 1px solid #e5e5e9; border-radius: 7px; background: #fff; color: #292a31; font: inherit; font-size: 12px; outline: none; }
+    .field:focus { border-color: #9e89fb; box-shadow: 0 0 0 3px rgba(121,88,245,.1); }
+    textarea.field { min-height: 90px; resize: vertical; line-height: 1.45; }
+    .swatches { display: flex; gap: 9px; }
+    .swatch { width: 24px; height: 24px; border: 1px solid rgba(0,0,0,.1); border-radius: 7px; cursor: pointer; }
+    .swatch[aria-pressed="true"] { outline: 2px solid #7958f5; outline-offset: 2px; }
+    .swatch.blue { background: #e3efff; } .swatch.lilac { background: #eee7ff; } .swatch.mint { background: #e1f4e9; } .swatch.peach { background: #ffebdd; } .swatch.yellow { background: #fff4ca; }
+    .delete-button { width: 100%; min-height: 34px; margin-top: 24px; border: 1px solid #f0d5d5; border-radius: 7px; background: #fff; color: #b84242; font: inherit; font-size: 12px; cursor: pointer; }
+    .delete-button:hover { background: #fff6f6; }
+    @media(max-width: 720px) { .workspace { grid-template-columns: 1fr; } .inspector { position: absolute; top: 70px; right: 10px; width: 224px; padding: 15px; border: 1px solid #e8e8eb; border-radius: 10px; box-shadow: 0 5px 18px rgba(31,32,40,.13); } .hint { display: none; } .topbar { gap: 9px; padding: 0 10px; } .saved { display: none; } .top-action { padding: 0 8px; } }
+    @media(prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01ms !important; } }
+    body[data-theme="dark"] { color-scheme: dark; background: #1d1d20; color: #ededf0; }
+    body[data-theme="dark"] .topbar, body[data-theme="dark"] .inspector, body[data-theme="dark"] .floating-tools { background: #252529; border-color: #39393f; }
+    body[data-theme="dark"] .workspace { background: #1d1d20; }
+    body[data-theme="dark"] .stage { background-color: #000; background-image: radial-gradient(#242428 1px, transparent 1px); }
+    body[data-theme="dark"] .doc-title, body[data-theme="dark"] .canvas-title, body[data-theme="dark"] .inspector-heading { color: #ededf0; }
+    body[data-theme="dark"] .saved, body[data-theme="dark"] .section-label, body[data-theme="dark"] .canvas-subtitle, body[data-theme="dark"] .hint, body[data-theme="dark"] .zoom-readout, body[data-theme="dark"] .field-label { color: #a4a4ae; }
+    body[data-theme="dark"] .top-action:not(.primary), body[data-theme="dark"] .tool-button, body[data-theme="dark"] .field, body[data-theme="dark"] .delete-button { background: #2c2c31; border-color: #45454d; color: #ededf0; }
+    body[data-theme="dark"] .inspector-empty { border-color: #45454d; color: #a4a4ae; }
+    body[data-theme="dark"] .tool-divider { background: #45454d; }
+    body[data-theme="dark"] .embedded-calendar iframe { border-color: #45454d; }
+    .workspace { grid-template-columns: 1fr; }
+    .inspector, #notes, #resetButton, #addButton { display: none !important; }
+    .embedded-calendar { cursor: pointer; }
+    .embedded-calendar.selected { outline: 2px solid #7958f5; outline-offset: 8px; border-radius: 8px; }
+    #exportJpeg:disabled { opacity: .48; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <div class="brand" aria-hidden="true">C</div>
+      <div class="doc-title">Calendar preview</div>
+      <div class="grow"></div>
+      <button class="top-action" id="exportJpeg" type="button" disabled>Export JPEG</button>
+      <button class="top-action" id="resetButton" type="button" title="Restore the original layout">Reset layout</button>
+      <button class="top-action" id="themeButton" type="button" aria-label="Switch theme">◐ <span id="themeLabel">Dark theme</span></button>
+      <button class="top-action primary" id="addButton" type="button"><span aria-hidden="true">＋</span> Add note</button>
+    </header>
+    <section class="workspace" aria-label="Editable date canvas">
+      <div class="stage" id="stage" aria-label="Canvas. Drag cards to move them; drag empty space to pan.">
+        <div class="world" id="world">
+          <div id="notes"></div>
+          <section class="embedded-calendar" id="calendarFrameWrap" aria-label="Interactive calendar frame" style="position:absolute;top:236px;left:1200px;width:510px">
+            <h2 style="display:flex;align-items:baseline;justify-content:space-between;margin:0 0 11px;color:inherit;font-size:14px;font-weight:650">Calendar preview <span style="font-size:10px;font-weight:500;opacity:.65">Live · calendar.html</span></h2>
+            <iframe id="calendarFrame" src="calendar.html" title="Interactive cottage availability calendar" loading="lazy" style="display:block;width:100%;aspect-ratio:3/4;border:1px solid #ddd;border-radius:12px;background:#000;box-shadow:0 8px 24px rgba(0,0,0,.12)"></iframe>
+          </section>
+        </div>
+        <div class="floating-tools" aria-label="Canvas controls">
+          <button class="tool-button" id="zoomOut" type="button" aria-label="Zoom out" title="Zoom out">−</button>
+          <span class="zoom-readout" id="zoomReadout">100%</span>
+          <button class="tool-button" id="zoomIn" type="button" aria-label="Zoom in" title="Zoom in">＋</button>
+          <span class="tool-divider"></span>
+          <button class="tool-button" id="fitButton" type="button" aria-label="Fit canvas" title="Fit canvas">⤢</button>
+        </div>
+        <div class="hint">Space + drag to pan · Ctrl/⌘ + wheel to zoom · Double-click text to edit</div>
+      </div>
+      <aside class="inspector" aria-label="Selected note properties">
+        <h2 class="inspector-heading">Properties</h2>
+        <div class="inspector-empty" id="emptyState">Select a date card to edit its date, title, and color. Changes save automatically.</div>
+        <div id="properties" hidden>
+          <label class="field-label" for="dateField">Date</label>
+          <input class="field" id="dateField" type="text" placeholder="December 1">
+          <label class="field-label" for="titleField">Date or event</label>
+          <textarea class="field" id="titleField" placeholder="Enter a date or event"></textarea>
+          <span class="field-label">Card color</span>
+          <div class="swatches" id="swatches" aria-label="Card color">
+            <button class="swatch blue" data-color="blue" aria-label="Blue" type="button"></button>
+            <button class="swatch lilac" data-color="lilac" aria-label="Lilac" type="button"></button>
+            <button class="swatch mint" data-color="mint" aria-label="Mint" type="button"></button>
+            <button class="swatch peach" data-color="peach" aria-label="Peach" type="button"></button>
+            <button class="swatch yellow" data-color="yellow" aria-label="Yellow" type="button"></button>
+          </div>
+          <button class="delete-button" id="deleteButton" type="button">Delete card</button>
+        </div>
+      </aside>
+    </section>
+  </main>
+  <script>
+    (() => {
+      const original = [
+        ['December 1', 'World AIDS Day', 'Awareness', 'lilac'],
+        ['December 2', 'International Day for the Abolition of Slavery', 'International', 'blue'],
+        ['December 3', 'International Day of Persons with Disabilities', 'International', 'blue'],
+        ['December 4', 'Indian Navy Day', 'India', 'mint'],
+        ['December 5', 'World Soil Day', 'International', 'blue'],
+        ['December 7', 'Armed Forces Flag Day', 'India', 'mint'],
+        ['December 9', 'International Anti-Corruption Day', 'International', 'blue'],
+        ['December 10', 'Human Rights Day', 'International', 'blue'],
+        ['December 11', 'International Mountain Day', 'International', 'blue'],
+        ['December 14', 'National Energy Conservation Day', 'India', 'mint'],
+        ['December 16', 'Vijay Diwas', 'India', 'mint'],
+        ['December 18', 'International Migrants Day', 'International', 'blue'],
+        ['December 22', 'National Mathematics Day', 'India', 'mint'],
+        ['December 23', 'Kisan Diwas', 'India', 'mint'],
+        ['December 24', 'National Consumer Day', 'India', 'mint'],
+        ['December 25', 'Christmas Day', 'Holiday', 'peach'],
+        ['December 26', 'Veer Bal Diwas', 'India', 'mint'],
+        ['December 31', 'New Year’s Eve', 'Holiday', 'yellow']
+      ];
+      const colors = ['blue', 'lilac', 'mint', 'peach', 'yellow'];
+      const positions = original.map((_, i) => ({ x: 110 + (i % 4) * 266, y: 236 + Math.floor(i / 4) * 164 }));
+      const stage = document.querySelector('#stage'), world = document.querySelector('#world'), noteLayer = document.querySelector('#notes');
+      const properties = document.querySelector('#properties'), emptyState = document.querySelector('#emptyState');
+      let data, selectedId = null, zoom = 1, panX = 0, panY = 0, pointerMode = null, spaceDown = false, dragOffset = { x: 0, y: 0 };
+      const themeKey = 'december-important-dates-canvas-theme-v1';
+      function setTheme(theme) { const value = theme === 'dark' ? 'dark' : 'light'; document.body.dataset.theme = value; try { localStorage.setItem(themeKey, value); } catch {} document.querySelector('#themeLabel').textContent = value === 'light' ? 'Dark theme' : 'Light theme'; document.querySelector('#themeButton').setAttribute('aria-label', `Switch to ${value === 'light' ? 'dark' : 'light'} theme`); }
+      try { setTheme(localStorage.getItem(themeKey) || 'light'); } catch { setTheme('light'); }
+      const key = 'december-important-dates-canvas-v1';
+      const id = () => (globalThis.crypto?.randomUUID?.() || `note-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+      function fresh() { return original.map((entry, i) => ({ id: id(), date: entry[0], title: entry[1], tag: entry[2], color: entry[3], x: positions[i].x, y: positions[i].y })); }
+      try { data = JSON.parse(localStorage.getItem(key)) || fresh(); if (!Array.isArray(data) || !data.length) data = fresh(); } catch { data = fresh(); }
+      function save() { localStorage.setItem(key, JSON.stringify(data)); document.querySelector('#saveStatus').textContent = 'Saved to this browser'; }
+      function applyTransform() { world.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`; document.querySelector('#zoomReadout').textContent = `${Math.round(zoom * 100)}%`; }
+      function render() {
+        noteLayer.replaceChildren();
+        data.forEach(note => {
+          const card = document.createElement('article'); card.className = `note ${note.color}${note.id === selectedId ? ' selected' : ''}`;
+          card.dataset.id = note.id; card.style.left = `${note.x}px`; card.style.top = `${note.y}px`; card.setAttribute('aria-label', `${note.date}: ${note.title}`);
+          const date = document.createElement('span'); date.className = 'note-date'; date.textContent = note.date;
+          const title = document.createElement('span'); title.className = 'note-title'; title.textContent = note.title; title.setAttribute('role', 'textbox'); title.setAttribute('aria-label', 'Edit date or event'); title.setAttribute('contenteditable', 'true');
+          const tag = document.createElement('span'); tag.className = 'note-tag'; tag.textContent = note.tag || 'Note';
+          card.append(date, title, tag);
+          card.addEventListener('pointerdown', event => {
+            if (event.target === title && !event.altKey) { select(note.id); return; }
+            event.preventDefault(); select(note.id); pointerMode = { type: 'note', id: note.id, pointerId: event.pointerId };
+            const point = toWorld(event.clientX, event.clientY); dragOffset = { x: point.x - note.x, y: point.y - note.y }; card.setPointerCapture(event.pointerId);
+          });
+          title.addEventListener('input', () => { note.title = title.textContent; save(); updateInspector(); });
+          title.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); title.blur(); } });
+          title.addEventListener('blur', () => { note.title = title.textContent.trim() || 'Untitled'; save(); render(); });
+          noteLayer.append(card);
+        });
+        applyTransform(); updateInspector();
+      }
+      function select(noteId) { selectedId = noteId; document.querySelectorAll('.note').forEach(card => card.classList.toggle('selected', card.dataset.id === noteId)); updateInspector(); }
+      function getSelected() { return data.find(note => note.id === selectedId); }
+      function updateInspector() {
+        const note = getSelected(); emptyState.hidden = !!note; properties.hidden = !note;
+        if (!note) return;
+        if (document.activeElement !== document.querySelector('#dateField')) document.querySelector('#dateField').value = note.date;
+        if (document.activeElement !== document.querySelector('#titleField')) document.querySelector('#titleField').value = note.title;
+        document.querySelectorAll('.swatch').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.color === note.color)));
+      }
+      function toWorld(clientX, clientY) { const rect = stage.getBoundingClientRect(); return { x: (clientX - rect.left - panX) / zoom, y: (clientY - rect.top - panY) / zoom }; }
+      function zoomAt(next, clientX = stage.clientWidth / 2, clientY = stage.clientHeight / 2) {
+        const value = Math.max(.45, Math.min(1.8, next)); const rect = stage.getBoundingClientRect();
+        const px = clientX - rect.left, py = clientY - rect.top, wx = (px - panX) / zoom, wy = (py - panY) / zoom;
+        zoom = value; panX = px - wx * zoom; panY = py - wy * zoom; applyTransform();
+        try { localStorage.setItem('calendar-preview-zoom-v2', String(zoom)); } catch {}
+      }
+      function fit(restoreSaved = false) {
+        const maxFit = Math.min(1.1, (stage.clientWidth - 60) / 510, (stage.clientHeight - 80) / 680);
+        let savedZoom = null;
+        if (restoreSaved) { try { savedZoom = Number(localStorage.getItem('calendar-preview-zoom-v2')); } catch {} }
+        zoom = savedZoom && Number.isFinite(savedZoom) ? Math.min(maxFit, Math.max(.35, savedZoom)) : Math.min(1, maxFit);
+        panX = (stage.clientWidth - 510 * zoom) / 2 - 1200 * zoom;
+        panY = (stage.clientHeight - 680 * zoom) / 2 - 236 * zoom;
+        applyTransform();
+        try { localStorage.setItem('calendar-preview-zoom-v2', String(zoom)); } catch {}
+      }
+      stage.addEventListener('pointerdown', event => {
+        if (event.target.closest('.note, .floating-tools')) return;
+        if (spaceDown || event.button === 1) { event.preventDefault(); pointerMode = { type: 'pan', x: event.clientX, y: event.clientY }; stage.classList.add('panning'); stage.setPointerCapture(event.pointerId); }
+        else if (event.target === stage || event.target === world) { selectedId = null; render(); }
+      });
+      stage.addEventListener('pointermove', event => {
+        if (!pointerMode) return;
+        if (pointerMode.type === 'pan') { panX += event.clientX - pointerMode.x; panY += event.clientY - pointerMode.y; pointerMode.x = event.clientX; pointerMode.y = event.clientY; applyTransform(); }
+        else { const note = data.find(item => item.id === pointerMode.id); if (!note) return; const point = toWorld(event.clientX, event.clientY); note.x = Math.max(0, point.x - dragOffset.x); note.y = Math.max(0, point.y - dragOffset.y); const card = document.querySelector(`.note[data-id="${CSS.escape(note.id)}"]`); if (card) { card.style.left = `${note.x}px`; card.style.top = `${note.y}px`; } }
+      });
+      function endPointer() { if (pointerMode?.type === 'note') save(); pointerMode = null; stage.classList.remove('panning'); }
+      stage.addEventListener('pointerup', endPointer); stage.addEventListener('pointercancel', endPointer);
+      stage.addEventListener('wheel', event => { if (event.ctrlKey || event.metaKey) { event.preventDefault(); zoomAt(zoom * (event.deltaY < 0 ? 1.08 : .92), event.clientX, event.clientY); } }, { passive: false });
+      window.addEventListener('keydown', event => { if (event.code === 'Space' && !event.target.matches('input, textarea, [contenteditable="true"]')) { spaceDown = true; stage.classList.add('panning'); event.preventDefault(); } if ((event.key === 'Delete' || event.key === 'Backspace') && selectedId && !event.target.matches('input, textarea, [contenteditable="true"]')) removeSelected(); if ((event.ctrlKey || event.metaKey) && event.key === '0') { event.preventDefault(); fit(); } });
+      window.addEventListener('keyup', event => { if (event.code === 'Space') { spaceDown = false; if (pointerMode?.type !== 'pan') stage.classList.remove('panning'); } });
+      document.querySelector('#addButton').addEventListener('click', () => { const note = { id: id(), date: 'December', title: 'New date or event', tag: 'Note', color: 'yellow', x: 500 + Math.random() * 100, y: 430 + Math.random() * 100 }; data.push(note); selectedId = note.id; save(); render(); });
+      document.querySelector('#themeButton').addEventListener('click', () => setTheme(document.body.dataset.theme === 'dark' ? 'light' : 'dark'));
+      const calendarFrame = document.querySelector('#calendarFrame');
+      const calendarWrap = document.querySelector('#calendarFrameWrap');
+      const exportJpeg = document.querySelector('#exportJpeg');
+      function selectCalendarFrame() { calendarWrap.classList.add('selected'); exportJpeg.disabled = false; }
+      calendarWrap.addEventListener('click', event => { if (event.target !== calendarFrame) selectCalendarFrame(); });
+      window.addEventListener('message', event => {
+        if (event.source !== calendarFrame.contentWindow || event.data?.type !== 'calendar-frame-select') return;
+        selectCalendarFrame();
+      });
+      exportJpeg.addEventListener('click', () => {
+        if (!exportJpeg.disabled) calendarFrame.contentWindow.postMessage({ type: 'calendar-frame-export-jpeg' }, '*');
+      });
+      document.querySelector('#resetButton').addEventListener('click', () => { data = fresh(); selectedId = null; panX = 0; panY = 0; zoom = 1; save(); render(); });
+      document.querySelector('#zoomIn').addEventListener('click', () => zoomAt(zoom * 1.15)); document.querySelector('#zoomOut').addEventListener('click', () => zoomAt(zoom / 1.15)); document.querySelector('#fitButton').addEventListener('click', () => fit(false));
+      document.querySelector('#dateField').addEventListener('input', event => { const note = getSelected(); if (note) { note.date = event.target.value; const card = document.querySelector(`.note[data-id="${CSS.escape(note.id)}"] .note-date`); if (card) card.textContent = note.date; save(); } });
+      document.querySelector('#titleField').addEventListener('input', event => { const note = getSelected(); if (note) { note.title = event.target.value; const card = document.querySelector(`.note[data-id="${CSS.escape(note.id)}"] .note-title`); if (card) card.textContent = note.title; save(); } });
+      document.querySelector('#swatches').addEventListener('click', event => { const color = event.target.closest('[data-color]')?.dataset.color, note = getSelected(); if (!color || !note) return; note.color = colors.includes(color) ? color : 'yellow'; const card = document.querySelector(`.note[data-id="${CSS.escape(note.id)}"]`); if (card) card.className = `note ${note.color} selected`; updateInspector(); save(); });
+      function removeSelected() { if (!selectedId) return; data = data.filter(note => note.id !== selectedId); selectedId = null; save(); render(); }
+      document.querySelector('#deleteButton').addEventListener('click', removeSelected);
+      render(); requestAnimationFrame(() => fit(true));
+    })();
+  </script>
+</body>
+</html>
